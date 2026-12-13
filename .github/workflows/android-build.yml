@@ -1,0 +1,93 @@
+name: Android Build (Debug + Release)
+
+# No GitHub Secrets are used anywhere in this workflow.
+# Release signing uses keystore/release.jks committed in the repo. If that file
+# is missing, a fresh keystore is generated on the runner (with the same
+# passwords hard-coded in app/build.gradle.kts), so the build always works.
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  GRADLE_VERSION: "8.10.2"
+
+jobs:
+  debug:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Assemble Debug
+        run: gradle :app:assembleDebug --stacktrace --no-daemon
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MikroTikManager-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  release:
+    name: Build Release APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+
+      - name: Ensure release keystore (no secrets)
+        run: |
+          if [ ! -f keystore/release.jks ]; then
+            echo "keystore/release.jks not found -> generating a keystore on the runner"
+            mkdir -p keystore
+            keytool -genkeypair -keystore keystore/release.jks -alias mtm \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass mtm-release-2026 -keypass mtm-release-2026 \
+              -dname "CN=MikroTik Manager, O=Personal, C=EG"
+          fi
+
+      - name: Assemble Release
+        run: gradle :app:assembleRelease --stacktrace --no-daemon
+
+      - name: Verify APK signature
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -n 1)
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/*.apk
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MikroTikManager-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload R8 mapping
+        uses: actions/upload-artifact@v4
+        with:
+          name: MikroTikManager-release-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
