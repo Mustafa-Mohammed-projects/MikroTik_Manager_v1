@@ -128,7 +128,7 @@ abstract class BatchDao {
     abstract suspend fun delete(id: Long)
 
     @Transaction
-    suspend fun insertWithVouchers(b: BatchEntity, vouchers: List<Voucher>): Long {
+    open suspend fun insertWithVouchers(b: BatchEntity, vouchers: List<Voucher>): Long {
         val id = insertBatch(b)
         insertVouchers(vouchers.map { VoucherEntity(batchId = id, username = it.username, password = it.password) })
         return id
